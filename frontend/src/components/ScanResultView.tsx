@@ -28,21 +28,9 @@ export function ScanResultView({ result }: { result: AnalyzeResponse }) {
   const appearance = getRiskAppearance(result.risk_level);
   const dnsTypes = Object.keys(result.domain.dns_records);
 
-  function handleExportJson() {
-    const blob = new Blob([JSON.stringify(result, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `linkcheck-scan-${result.scan_id.slice(0, 8)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Scan result</h2>
           <p className="mt-1 break-all text-sm text-slate-600">
@@ -58,25 +46,8 @@ export function ScanResultView({ result }: { result: AnalyzeResponse }) {
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          {typeof result.analysis_duration_ms === "number" && (
-            <span className="rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-slate-600">
-              {result.analysis_duration_ms.toFixed(1)} ms
-            </span>
-          )}
-          {result.domain.cache_hit && (
-            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
-              Cache hit
-            </span>
-          )}
-          <span>Scanned: {formatTimestamp(result.scanned_at)}</span>
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Export JSON
-          </button>
+        <div className="text-xs text-slate-500">
+          Scanned: {formatTimestamp(result.scanned_at)}
         </div>
       </div>
 

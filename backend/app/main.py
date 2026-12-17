@@ -2,22 +2,11 @@
 
 from __future__ import annotations
 
-import logging
-
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from app.api.routes import router as v1_router
 from app.core.config import settings
-from app.core.security import SecurityHardeningMiddleware, SlidingWindowRateLimiter
-
-logger = logging.getLogger("linkcheck.api")
-
-rate_limiter = SlidingWindowRateLimiter(
-    max_requests=settings.rate_limit_requests,
-    window_seconds=settings.rate_limit_window_seconds,
-)
 
 app = FastAPI(
     title=settings.app_name,
@@ -30,40 +19,12 @@ app = FastAPI(
 )
 
 app.add_middleware(
-    SecurityHardeningMiddleware,
-    rate_limiter=rate_limiter,
-    rate_limit_enabled=settings.rate_limit_enabled,
-)
-
-app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "X-Request-ID"],
-    expose_headers=[
-        "X-Request-ID",
-        "X-Process-Time-Ms",
-        "X-RateLimit-Limit",
-        "X-RateLimit-Remaining",
-        "Retry-After",
-    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
-
-
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Return a sanitized error response without leaking internal stack traces."""
-    request_id = request.headers.get("x-request-id", "unknown")
-    logger.exception("Unhandled server error on %s (req=%s): %s", request.url.path, request_id, exc)
-    return JSONResponse(
-        status_code=500,
-        content={
-            "detail": "An internal error occurred while processing the request.",
-            "request_id": request_id,
-        },
-    )
-
 
 app.include_router(v1_router)
 

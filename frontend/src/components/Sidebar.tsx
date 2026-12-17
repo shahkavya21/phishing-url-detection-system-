@@ -1,11 +1,10 @@
 "use client";
 
-export type NavTab = "overview" | "new-scan" | "batch" | "history" | "about";
+export type NavTab = "overview" | "new-scan" | "history" | "about";
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "new-scan", label: "New scan" },
-  { id: "batch", label: "Batch scan" },
   { id: "history", label: "Scan history" },
   { id: "about", label: "About" },
 ];

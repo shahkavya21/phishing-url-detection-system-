@@ -1,10 +1,7 @@
-"""Domain registration age (RDAP) and DNS intelligence lookups with concurrency & TTL caching."""
+"""Domain registration age (RDAP) and DNS intelligence lookups (Section 7.4)."""
 
 from __future__ import annotations
 
-import asyncio
-import time
-from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,26 +14,6 @@ from app.schemas.analyze import DomainIntelSummary, SignalItem
 from app.services.url_parser import ParsedURL
 
 DNS_RECORD_TYPES = ("A", "AAAA", "MX", "NS")
-
-# Bounded in-memory TTL cache mapping (ascii_hostname, registrable_domain) -> (expires_at, summary, signal, limitations)
-_DOMAIN_CACHE: OrderedDict[
-    tuple[str, str],
-    tuple[float, DomainIntelSummary, SignalItem, list[str]],
-] = OrderedDict()
-
-
-def clear_domain_cache() -> None:
-    """Clear the in-memory domain intelligence TTL cache."""
-    _DOMAIN_CACHE.clear()
-
-
-def get_domain_cache_size() -> int:
-    """Return the number of non-expired entries currently in the domain cache."""
-    now = time.monotonic()
-    expired = [k for k, (expires_at, *_rest) in _DOMAIN_CACHE.items() if expires_at <= now]
-    for key in expired:
-        _DOMAIN_CACHE.pop(key, None)
-    return len(_DOMAIN_CACHE)
 
 
 def _parse_iso_datetime(value: str) -> datetime | None:
@@ -77,43 +54,30 @@ def _extract_rdap_metadata(payload: dict[str, Any]) -> tuple[str | None, str | N
     return creation_date, registrar
 
 
-async def _resolve_record_type(
-    resolver: dns.asyncresolver.Resolver,
-    hostname: str,
-    rtype: str,
-) -> tuple[str, list[str]]:
-    try:
-        answers = await resolver.resolve(hostname, rtype)
-        values = sorted(str(rdata).rstrip(".") for rdata in answers)
-        return rtype, values
-    except (dns.exception.DNSException, TimeoutError, OSError):
-        return rtype, []
-
-
 async def query_dns_records(hostname: str, timeout: float) -> dict[str, list[str]]:
-    """Query A, AAAA, MX, and NS records concurrently with explicit timeout."""
+    """Query A, AAAA, MX, and NS records asynchronously with explicit timeout."""
     resolver = dns.asyncresolver.Resolver()
     resolver.lifetime = timeout
+    records: dict[str, list[str]] = {}
 
-    results = await asyncio.gather(
-        *(_resolve_record_type(resolver, hostname, rtype) for rtype in DNS_RECORD_TYPES)
-    )
-    return {rtype: values for rtype, values in results if values}
+    for rtype in DNS_RECORD_TYPES:
+        try:
+            answers = await resolver.resolve(hostname, rtype)
+            values = sorted(str(rdata).rstrip(".") for rdata in answers)
+            if values:
+                records[rtype] = values
+        except (dns.exception.DNSException, TimeoutError, OSError):
+            continue
+
+    return records
 
 
 async def query_rdap_domain(registrable_domain: str, timeout: float) -> dict[str, Any] | None:
     """Query public RDAP bootstrap service for domain registration metadata."""
     url = f"https://rdap.org/domain/{registrable_domain}"
     try:
-        async with httpx.AsyncClient(
-            timeout=timeout,
-            follow_redirects=True,
-            trust_env=False,
-        ) as client:
-            response = await client.get(
-                url,
-                headers={"Accept": "application/rdap+json, application/json"},
-            )
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            response = await client.get(url, headers={"Accept": "application/rdap+json, application/json"})
         if response.status_code == 200:
             data = response.json()
             return data if isinstance(data, dict) else None
@@ -140,7 +104,6 @@ async def enrich_domain_intelligence(
             dns_records={},
             lookup_status="unavailable",
             provider="rdap.org + dnspython",
-            cache_hit=False,
         )
         signal = SignalItem(
             name="domain_age",
@@ -159,7 +122,6 @@ async def enrich_domain_intelligence(
             registrable_domain=parsed.registrable_domain,
             lookup_status="unavailable",
             provider="disabled",
-            cache_hit=False,
         )
         signal = SignalItem(
             name="domain_age",
@@ -172,24 +134,8 @@ async def enrich_domain_intelligence(
         limitations.append("External WHOIS/RDAP and DNS lookups are disabled.")
         return summary, signal, limitations
 
-    cache_key = (parsed.ascii_hostname, parsed.registrable_domain)
-    if settings.cache_enabled and now is None:
-        cached = _DOMAIN_CACHE.get(cache_key)
-        if cached is not None:
-            expires_at, cached_summary, cached_signal, cached_limits = cached
-            if expires_at > time.monotonic():
-                _DOMAIN_CACHE.move_to_end(cache_key)
-                return (
-                    cached_summary.model_copy(update={"cache_hit": True}),
-                    cached_signal.model_copy(deep=True),
-                    list(cached_limits),
-                )
-            _DOMAIN_CACHE.pop(cache_key, None)
-
-    dns_records, rdap_payload = await asyncio.gather(
-        query_dns_records(parsed.ascii_hostname, settings.lookup_timeout_seconds),
-        query_rdap_domain(parsed.registrable_domain, settings.lookup_timeout_seconds),
-    )
+    dns_records = await query_dns_records(parsed.ascii_hostname, settings.lookup_timeout_seconds)
+    rdap_payload = await query_rdap_domain(parsed.registrable_domain, settings.lookup_timeout_seconds)
 
     creation_date_str: str | None = None
     registrar: str | None = None
@@ -226,7 +172,6 @@ async def enrich_domain_intelligence(
         dns_records=dns_records,
         lookup_status=lookup_status,
         provider="rdap.org + dnspython",
-        cache_hit=False,
     )
 
     if age_days is None:
@@ -269,18 +214,5 @@ async def enrich_domain_intelligence(
             explanation=f"Domain registration age is {age_days} days (established registration date).",
             evidence={"creation_date": creation_date_str, "age_days": age_days, "registrar": registrar},
         )
-
-    # Cache successful or partial lookups (avoid negative-caching transient complete failures).
-    if settings.cache_enabled and now is None and lookup_status != "unavailable":
-        expires_at = time.monotonic() + settings.cache_ttl_seconds
-        _DOMAIN_CACHE[cache_key] = (
-            expires_at,
-            summary.model_copy(deep=True),
-            signal.model_copy(deep=True),
-            list(limitations),
-        )
-        _DOMAIN_CACHE.move_to_end(cache_key)
-        while len(_DOMAIN_CACHE) > settings.cache_max_entries:
-            _DOMAIN_CACHE.popitem(last=False)
 
     return summary, signal, limitations

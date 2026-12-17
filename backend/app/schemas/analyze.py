@@ -27,21 +27,6 @@ class AnalyzeRequest(BaseModel):
     )
 
 
-class BatchAnalyzeRequest(BaseModel):
-    """Input payload for concurrent batch URL analysis."""
-
-    urls: list[str] = Field(
-        ...,
-        min_length=1,
-        max_length=20,
-        description="List of HTTP/HTTPS URLs to analyse concurrently (max 20).",
-    )
-    check_redirects: bool | None = Field(
-        default=None,
-        description="Optional per-batch override to enable or disable bounded redirect inspection.",
-    )
-
-
 class SignalItem(BaseModel):
     """Explainable detection signal contributing to the risk assessment."""
 
@@ -84,7 +69,6 @@ class DomainIntelSummary(BaseModel):
     dns_records: dict[str, list[str]] = Field(default_factory=dict)
     lookup_status: LookupStatus
     provider: str
-    cache_hit: bool = False
 
 
 class RedirectHop(BaseModel):
@@ -126,26 +110,6 @@ class AnalyzeResponse(BaseModel):
     limitations: list[str]
     status: Literal["completed", "partial"]
     scanned_at: str
-    analysis_duration_ms: float | None = None
-
-
-class BatchAnalyzeItemResult(BaseModel):
-    """Result or validation error for a single item in a batch scan."""
-
-    submitted_url: str
-    ok: bool
-    result: AnalyzeResponse | None = None
-    error: str | None = None
-
-
-class BatchAnalyzeResponse(BaseModel):
-    """Aggregated response for POST /api/v1/analyze/batch."""
-
-    total_submitted: int
-    succeeded_count: int
-    failed_count: int
-    total_duration_ms: float
-    items: list[BatchAnalyzeItemResult]
 
 
 class ScanListItem(BaseModel):
@@ -181,13 +145,3 @@ class HealthResponse(BaseModel):
     redirect_inspection_enabled: bool
     external_lookups_enabled: bool
     persistence_enabled: bool
-    rate_limit_enabled: bool = True
-    cache_enabled: bool = True
-    cache_entries: int = 0
-
-
-class DeleteScanResponse(BaseModel):
-    """Confirmation returned when deleting a stored scan."""
-
-    deleted: bool
-    scan_id: str

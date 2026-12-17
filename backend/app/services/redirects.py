@@ -1,74 +1,26 @@
-"""SSRF-safe, bounded HTTP(S) redirect inspection and zero-day redirect heuristics."""
+"""SSRF-safe, bounded HTTP(S) redirect inspection (Section 7.5)."""
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import socket
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from app.core.config import settings
 from app.schemas.analyze import RedirectHop, RedirectSummary, SignalItem
-from app.services.url_parser import ParsedURL, URLValidationError, parse_and_normalise_url
+from app.services.url_parser import ParsedURL, parse_and_normalise_url
 
 _REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
 
-_LOCAL_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".arpa")
-
-_SHORTENER_DOMAINS = frozenset(
-    {
-        "bit.ly",
-        "tinyurl.com",
-        "t.co",
-        "goo.gl",
-        "ow.ly",
-        "is.gd",
-        "buff.ly",
-        "rb.gy",
-        "cutt.ly",
-        "tiny.cc",
-        "rebrand.ly",
-        "shorturl.at",
-        "clck.ru",
-        "v.gd",
-        "s.id",
-    }
-)
-
-_OPEN_REDIRECT_PARAM_KEYS = frozenset(
-    {
-        "redirect",
-        "redirect_uri",
-        "redirect_url",
-        "redir",
-        "next",
-        "url",
-        "target",
-        "dest",
-        "destination",
-        "return",
-        "return_url",
-        "returnurl",
-        "continue",
-        "goto",
-        "out",
-        "forward",
-    }
-)
-
 
 def _is_disallowed_ip(ip_str: str) -> bool:
-    """Block private, loopback, link-local, multicast, reserved, unspecified, and non-global IPs."""
-    clean_ip = ip_str.strip("[]").split("%")[0]
-    ip_obj = ipaddress.ip_address(clean_ip)
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        ip_obj = ip_obj.ipv4_mapped
+    """Block private, loopback, link-local, multicast, reserved, and unspecified IPs."""
+    ip_obj = ipaddress.ip_address(ip_str)
     return (
-        not ip_obj.is_global
-        or ip_obj.is_private
+        ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_multicast
@@ -79,24 +31,16 @@ def _is_disallowed_ip(ip_str: str) -> bool:
 
 def _resolve_and_check_ssrf(hostname: str, port: int) -> tuple[bool, str | None]:
     """Ensure every resolved IP for a target hostname is globally routable."""
-    lower_host = hostname.strip().lower().rstrip(".")
-    if not lower_host:
-        return False, "Blocked empty hostname in redirect check."
-
-    if lower_host == "localhost" or any(lower_host.endswith(suffix) for suffix in _LOCAL_HOST_SUFFIXES):
-        return False, f"Blocked restricted local/internal hostname: '{hostname}'."
-
     try:
-        clean_literal = lower_host.strip("[]").split("%")[0]
-        ipaddress.ip_address(clean_literal)
-        if _is_disallowed_ip(clean_literal):
+        ipaddress.ip_address(hostname)
+        if _is_disallowed_ip(hostname):
             return False, f"Blocked non-public IP literal destination: {hostname}"
         return True, None
     except ValueError:
         pass
 
     try:
-        addr_info = socket.getaddrinfo(lower_host, port, type=socket.SOCK_STREAM)
+        addr_info = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
     except OSError as exc:
         return False, f"Could not resolve hostname '{hostname}' for safe redirect check: {exc}"
 
@@ -111,31 +55,13 @@ def _resolve_and_check_ssrf(hostname: str, port: int) -> tuple[bool, str | None]
     return True, None
 
 
-def _detect_open_redirect_param(parsed: ParsedURL) -> str | None:
-    """Detect query parameters embedding an external HTTP(S) redirect target."""
-    if not parsed.query:
-        return None
-    for key, val in parse_qsl(parsed.query, keep_blank_values=False):
-        if key.strip().lower() not in _OPEN_REDIRECT_PARAM_KEYS:
-            continue
-        candidate = val.strip()
-        if candidate.startswith("//"):
-            candidate = f"{parsed.scheme}:{candidate}"
-        if candidate.lower().startswith(("http://", "https://")):
-            target_split = urlsplit(candidate)
-            target_host = (target_split.hostname or "").lower()
-            if target_host and target_host != parsed.ascii_hostname:
-                return f"{key}={target_host}"
-    return None
-
-
 async def _fetch_single_hop(
     client: httpx.AsyncClient,
     url: str,
 ) -> httpx.Response:
     """Issue a bounded HEAD request (falling back to streamed GET) without executing scripts."""
     response = await client.head(url)
-    if response.status_code in (405, 501):
+    if response.status_code == 405:
         async with client.stream("GET", url) as streamed:
             # Read at most redirect_max_response_bytes so bodies never buffer unboundedly.
             total = 0
@@ -176,9 +102,6 @@ async def inspect_redirects(
         limitations.append("Redirect inspection was not executed.")
         return summary, signal, limitations
 
-    is_shortener = bool(parsed.registrable_domain and parsed.registrable_domain in _SHORTENER_DOMAINS)
-    open_redirect_param = _detect_open_redirect_param(parsed)
-
     current_url = parsed.normalised_url
     visited: set[str] = {current_url}
     hops: list[RedirectHop] = []
@@ -192,9 +115,7 @@ async def inspect_redirects(
         async with httpx.AsyncClient(
             timeout=settings.redirect_timeout_seconds,
             follow_redirects=False,
-            trust_env=False,
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=0),
-            headers={"User-Agent": f"LinkCheck-SecurityScanner/{settings.app_version}"},
+            headers={"User-Agent": "LinkCheck-SecurityScanner/0.2"},
         ) as client:
             for hop_idx in range(1, settings.redirect_max_hops + 2):
                 split = urlsplit(current_url)
@@ -205,7 +126,7 @@ async def inspect_redirects(
 
                 host = split.hostname or ""
                 port = split.port or (443 if scheme == "https" else 80)
-                allowed, ssrf_msg = await asyncio.to_thread(_resolve_and_check_ssrf, host, port)
+                allowed, ssrf_msg = _resolve_and_check_ssrf(host, port)
                 if not allowed:
                     blocked_reason = ssrf_msg
                     break
@@ -226,16 +147,11 @@ async def inspect_redirects(
 
                 # Normalise and validate destination before recording hop.
                 try:
-                    next_parsed = parse_and_normalise_url(next_url)
-                except URLValidationError as exc:
+                    normalised_next = parse_and_normalise_url(next_url).normalised_url
+                except ValueError as exc:
                     blocked_reason = f"Blocked malformed redirect destination: {exc}"
                     break
 
-                if next_parsed.has_userinfo:
-                    blocked_reason = "Blocked redirect destination containing embedded userinfo credentials."
-                    break
-
-                normalised_next = next_parsed.normalised_url
                 hops.append(
                     RedirectHop(
                         hop_number=hop_idx,
@@ -334,12 +250,6 @@ async def inspect_redirects(
     if downgraded_to_http:
         points += 6
         reasons.append("redirect chain downgraded from HTTPS to HTTP")
-    if is_shortener:
-        points += 10
-        reasons.append(f"known URL shortener domain '{parsed.registrable_domain}' obscures final target")
-    if open_redirect_param:
-        points += 12
-        reasons.append(f"external open-redirect query parameter detected ({open_redirect_param})")
 
     capped_points = min(points, 20)
     status = "blocked" if blocked_reason else ("suspicious" if capped_points > 0 else "ok")
@@ -381,8 +291,6 @@ async def inspect_redirects(
                 "hop_count": len(hops),
                 "final_url": final_url,
                 "destination_mismatch": destination_mismatch,
-                "is_shortener": is_shortener,
-                "open_redirect_param": open_redirect_param,
             },
         )
 

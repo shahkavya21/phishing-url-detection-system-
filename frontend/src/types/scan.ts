@@ -45,7 +45,6 @@ export interface DomainIntelSummary {
   dns_records: Record<string, string[]>;
   lookup_status: LookupStatus;
   provider: string;
-  cache_hit?: boolean;
 }
 
 export interface RedirectHop {
@@ -81,22 +80,6 @@ export interface AnalyzeResponse {
   limitations: string[];
   status: "completed" | "partial";
   scanned_at: string;
-  analysis_duration_ms?: number | null;
-}
-
-export interface BatchAnalyzeItemResult {
-  submitted_url: string;
-  ok: boolean;
-  result: AnalyzeResponse | null;
-  error: string | null;
-}
-
-export interface BatchAnalyzeResponse {
-  total_submitted: number;
-  succeeded_count: number;
-  failed_count: number;
-  total_duration_ms: number;
-  items: BatchAnalyzeItemResult[];
 }
 
 export interface ScanListItem {
@@ -126,12 +109,4 @@ export interface HealthResponse {
   redirect_inspection_enabled: boolean;
   external_lookups_enabled: boolean;
   persistence_enabled: boolean;
-  rate_limit_enabled?: boolean;
-  cache_enabled?: boolean;
-  cache_entries?: number;
-}
-
-export interface DeleteScanResponse {
-  deleted: boolean;
-  scan_id: string;
 }
