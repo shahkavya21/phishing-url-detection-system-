@@ -21,7 +21,7 @@ class Settings:
     """Runtime settings loaded from environment variables with safe defaults."""
 
     app_name: str = os.getenv("APP_NAME", "Phishing URL Detection System")
-    app_version: str = os.getenv("APP_VERSION", "0.2.0")
+    app_version: str = os.getenv("APP_VERSION", "0.3.0")
     max_url_length: int = int(os.getenv("MAX_URL_LENGTH", "2048"))
     allowed_schemes: tuple[str, ...] = ("http", "https")
     enable_external_lookups: bool = _get_bool("ENABLE_EXTERNAL_LOOKUPS", True)
@@ -32,6 +32,14 @@ class Settings:
     redirect_max_response_bytes: int = int(os.getenv("REDIRECT_MAX_RESPONSE_BYTES", "65536"))
     new_domain_high_risk_days: int = int(os.getenv("NEW_DOMAIN_HIGH_RISK_DAYS", "30"))
     new_domain_moderate_risk_days: int = int(os.getenv("NEW_DOMAIN_MODERATE_RISK_DAYS", "90"))
+    cache_enabled: bool = _get_bool("CACHE_ENABLED", True)
+    cache_ttl_seconds: int = int(os.getenv("CACHE_TTL_SECONDS", "300"))
+    cache_max_entries: int = int(os.getenv("CACHE_MAX_ENTRIES", "512"))
+    rate_limit_enabled: bool = _get_bool("RATE_LIMIT_ENABLED", True)
+    rate_limit_requests: int = int(os.getenv("RATE_LIMIT_REQUESTS", "60"))
+    rate_limit_window_seconds: int = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+    batch_max_urls: int = int(os.getenv("BATCH_MAX_URLS", "20"))
+    batch_concurrency: int = int(os.getenv("BATCH_CONCURRENCY", "5"))
     database_path: Path = Path(
         os.getenv("DATABASE_PATH", str(BASE_DIR / "data" / "scans.db"))
     )

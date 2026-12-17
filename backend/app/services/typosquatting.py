@@ -92,11 +92,27 @@ def evaluate_typosquatting_signal(
     # Exact match to a protected domain itself is benign unless a different brand appears in subdomain.
     is_exact_protected = reg_domain in references
 
-    submitted_label = to_ascii_skeleton(parsed.domain_label.lower())
+    raw_domain_label = parsed.domain_label.lower()
+    if raw_domain_label.startswith("xn--"):
+        try:
+            raw_domain_label = raw_domain_label.encode("ascii").decode("idna").lower()
+        except UnicodeError:
+            pass
+
+    submitted_label = to_ascii_skeleton(raw_domain_label)
     submitted_skeleton = _normalise_lookalikes(submitted_label)
-    subdomain_tokens = [
-        tok for tok in re.split(r"[.-]", to_ascii_skeleton(parsed.subdomain.lower())) if tok
-    ]
+
+    decoded_subdomain_parts: list[str] = []
+    for tok in re.split(r"[.-]", parsed.subdomain.lower()):
+        if not tok:
+            continue
+        if tok.startswith("xn--"):
+            try:
+                tok = tok.encode("ascii").decode("idna").lower()
+            except UnicodeError:
+                pass
+        decoded_subdomain_parts.append(to_ascii_skeleton(tok))
+    subdomain_tokens = decoded_subdomain_parts
 
     best_points = 0
     best_match: str | None = None
@@ -107,11 +123,15 @@ def evaluate_typosquatting_signal(
         if reg_domain == ref:
             continue
 
-        # 1. Exact brand label under a different TLD (e.g., paypal.xyz or google.test)
-        if submitted_label == ref_label and reg_domain != ref:
+        # 1. Unicode homoglyph collapse matches protected brand (e.g., pаypal.com -> paypal.com)
+        if raw_domain_label != submitted_label and submitted_label == ref_label:
+            pts = 24
+            reason = f"Unicode homoglyph substitution closely imitates '{ref}'"
+        # 2. Exact brand label under a different TLD (e.g., paypal.xyz or google.test)
+        elif submitted_label == ref_label and reg_domain != ref:
             pts = 20
             reason = f"uses protected brand label '{ref_label}' under different domain '{reg_domain}' (reference: {ref})"
-        # 2. ASCII/Unicode lookalike collapse matches brand (e.g., paypa1 -> paypal, g00gle -> google)
+        # 3. ASCII/Unicode lookalike collapse matches brand (e.g., paypa1 -> paypal, g00gle -> google)
         elif submitted_skeleton == ref_label and submitted_label != ref_label:
             pts = 24
             reason = f"lookalike character substitution closely imitates '{ref}'"

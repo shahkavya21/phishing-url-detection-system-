@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -66,6 +67,7 @@ def _build_summary(risk_level: RiskLevel, signals: list[SignalItem], limitations
 
 async def analyze_url(raw_url: str, check_redirects: bool | None = None) -> AnalyzeResponse:
     """Execute the full 8-step URL analysis workflow and return an explainable result."""
+    started = time.perf_counter()
     parsed = parse_and_normalise_url(raw_url)
     lexical_features = extract_lexical_features(parsed)
 
@@ -99,6 +101,7 @@ async def analyze_url(raw_url: str, check_redirects: bool | None = None) -> Anal
         if (domain_summary.lookup_status != "available" or not redirect_summary.checked)
         else "completed"
     )
+    duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
 
     return AnalyzeResponse(
         scan_id=str(uuid4()),
@@ -115,4 +118,5 @@ async def analyze_url(raw_url: str, check_redirects: bool | None = None) -> Anal
         limitations=limitations,
         status=overall_status,
         scanned_at=datetime.now(timezone.utc).isoformat(),
+        analysis_duration_ms=duration_ms,
     )
