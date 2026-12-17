@@ -12,7 +12,7 @@ from app.schemas.analyze import AnalyzeResponse, ScanListItem, ScanOverviewRespo
 
 
 class SQLiteScanStore:
-    """Lightweight SQLite store for Scan, Feature, DomainIntel, and RedirectHop records."""
+    """Hardened SQLite store for Scan, Feature, DomainIntel, and RedirectHop records."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
@@ -20,12 +20,16 @@ class SQLiteScanStore:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
         return conn
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS scans (
@@ -46,7 +50,7 @@ class SQLiteScanStore:
                     feature_value TEXT NOT NULL,
                     points INTEGER NOT NULL,
                     explanation TEXT NOT NULL,
-                    FOREIGN KEY (scan_id) REFERENCES scans(scan_id)
+                    FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
                 );
 
                 CREATE TABLE IF NOT EXISTS domain_intel (
@@ -57,7 +61,7 @@ class SQLiteScanStore:
                     dns_summary TEXT NOT NULL,
                     lookup_status TEXT NOT NULL,
                     provider TEXT NOT NULL,
-                    FOREIGN KEY (scan_id) REFERENCES scans(scan_id)
+                    FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
                 );
 
                 CREATE TABLE IF NOT EXISTS redirect_hops (
@@ -68,8 +72,13 @@ class SQLiteScanStore:
                     destination_url TEXT NOT NULL,
                     status_code INTEGER NOT NULL,
                     observed_at TEXT NOT NULL,
-                    FOREIGN KEY (scan_id) REFERENCES scans(scan_id)
+                    FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
                 );
+
+                CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_scans_risk_score ON scans(risk_score);
+                CREATE INDEX IF NOT EXISTS idx_features_scan_id ON features(scan_id);
+                CREATE INDEX IF NOT EXISTS idx_redirects_scan_id ON redirect_hops(scan_id);
                 """
             )
 
@@ -155,22 +164,54 @@ class SQLiteScanStore:
             return None
         return AnalyzeResponse.model_validate_json(row["payload_json"])
 
-    def get_overview(self, limit: int = 20) -> ScanOverviewResponse:
-        """Return recent scans and dashboard summary counters."""
+    def delete_scan(self, scan_id: str) -> bool:
+        """Delete a stored scan and its child records. Returns True if deleted."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM redirect_hops WHERE scan_id = ?", (scan_id,))
+            conn.execute("DELETE FROM features WHERE scan_id = ?", (scan_id,))
+            conn.execute("DELETE FROM domain_intel WHERE scan_id = ?", (scan_id,))
+            cursor = conn.execute("DELETE FROM scans WHERE scan_id = ?", (scan_id,))
+            return cursor.rowcount > 0
+
+    def get_overview(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        query: str | None = None,
+        risk_level: str | None = None,
+    ) -> ScanOverviewResponse:
+        """Return filtered recent scans and overall dashboard summary counters."""
         today_prefix = datetime.now(timezone.utc).date().isoformat()
+        where_clauses: list[str] = []
+        params: list[object] = []
+
+        if query and query.strip():
+            pattern = f"%{query.strip().lower()}%"
+            where_clauses.append(
+                "(LOWER(s.submitted_url) LIKE ? OR LOWER(s.normalised_url) LIKE ? OR LOWER(COALESCE(d.hostname, '')) LIKE ?)"
+            )
+            params.extend([pattern, pattern, pattern])
+
+        if risk_level and risk_level.strip():
+            where_clauses.append("s.risk_level = ?")
+            params.append(risk_level.strip())
+
+        where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+
         with self._connect() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT s.scan_id, s.submitted_url, s.normalised_url, s.scanned_at,
                        s.risk_score, s.risk_level, s.status,
                        COALESCE(d.hostname, '') AS hostname,
                        COALESCE(d.lookup_status, 'unavailable') AS lookup_status
                 FROM scans s
                 LEFT JOIN domain_intel d ON s.scan_id = d.scan_id
+                {where_sql}
                 ORDER BY s.scanned_at DESC
-                LIMIT ?
+                LIMIT ? OFFSET ?
                 """,
-                (limit,),
+                (*params, limit, offset),
             ).fetchall()
 
             totals = conn.execute(

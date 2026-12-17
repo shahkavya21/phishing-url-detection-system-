@@ -134,6 +134,10 @@ def evaluate_lexical_signal(parsed: ParsedURL, features: LexicalFeatures) -> Sig
             f"credential/action terms in path or query ({', '.join(features.suspicious_keywords[:4])})"
         )
 
+    if parsed.query and ("http://" in parsed.query.lower() or "https://" in parsed.query.lower()):
+        points += 5
+        reasons.append("embedded external URL inside query parameters")
+
     long_random_segments = [
         seg
         for seg in parsed.path.split("/")
