@@ -26,7 +26,19 @@ Automated threat-intelligence tool that analyses URLs for lexical/structural ano
 
 ## Quick Start (Local Development)
 
-### 1. Backend (FastAPI)
+### One-Command Launcher (`main.py`)
+
+Run both the FastAPI backend (`:8000`) and Next.js dashboard (`:3000`) together from the project root:
+
+```bash
+python3 main.py
+```
+
+Options: `--no-browser`, `--no-reload`, `--backend-port <port>`, `--frontend-port <port>`.
+
+### Manual Two-Terminal Startup
+
+#### 1. Backend (FastAPI)
 
 ```bash
 cd backend
@@ -35,7 +47,7 @@ cd backend
 
 Interactive API docs: `http://127.0.0.1:8000/docs`
 
-### 2. Frontend (Next.js + Tailwind CSS)
+#### 2. Frontend (Next.js + Tailwind CSS)
 
 ```bash
 cd frontend
