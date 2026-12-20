@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: linkcheck-api-staging
+    name: linkcheck-api
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
@@ -8,20 +8,28 @@ services:
     healthCheckPath: /api/v1/health
     envVars:
       - key: APP_VERSION
-        value: "0.3.0"
+        value: "0.4.0"
+      - key: ENABLE_EXTERNAL_LOOKUPS
+        value: "true"
+      - key: ENABLE_REDIRECT_INSPECTION
+        value: "true"
       - key: RATE_LIMIT_ENABLED
         value: "true"
       - key: CACHE_ENABLED
         value: "true"
+      - key: DATABASE_PATH
+        value: "/app/data/scans.db"
       - key: CORS_ORIGINS
-        value: "https://linkcheck-dashboard-staging.onrender.com,http://localhost:3000"
+        value: "https://linkcheck-dashboard.onrender.com,http://localhost:3000"
+      - key: CORS_ORIGIN_REGEX
+        value: "^https://.*\\.(onrender\\.com|vercel\\.app)$"
 
   - type: web
-    name: linkcheck-dashboard-staging
+    name: linkcheck-dashboard
     runtime: docker
     rootDir: frontend
     dockerfilePath: ./Dockerfile
     plan: free
     envVars:
       - key: NEXT_PUBLIC_API_BASE_URL
-        value: "https://linkcheck-api-staging.onrender.com"
+        value: "https://linkcheck-api.onrender.com"

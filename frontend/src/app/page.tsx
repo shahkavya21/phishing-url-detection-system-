@@ -373,7 +373,7 @@ export default function HomePage() {
               {health ? `API v${health.version} Connected` : "API Disconnected"}
             </span>
             <span className="font-medium tracking-wide text-slate-500">
-              MILESTONE 3 • HARDENED
+              MILESTONE 4 • PRODUCTION
             </span>
           </div>
         </header>
@@ -398,7 +398,7 @@ export default function HomePage() {
                   className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
                 >
                   <span className="font-semibold">Backend unavailable:</span>{" "}
-                  {overviewError}. Start FastAPI on port 8000 and refresh.
+                  {overviewError}. Verify the backend API service is running and reachable, then refresh.
                 </div>
               )}
 

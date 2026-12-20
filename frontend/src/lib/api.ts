@@ -6,9 +6,9 @@ import type {
   ScanOverviewResponse,
 } from "../types/scan";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
-  "http://127.0.0.1:8000";
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || "http://127.0.0.1:8000"
+).replace(/\/$/, "");
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 

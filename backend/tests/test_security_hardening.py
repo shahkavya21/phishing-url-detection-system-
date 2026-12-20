@@ -179,3 +179,24 @@ class TestAPISecurityMiddleware:
         body = res.json()
         assert "sensitive internal connection string" not in str(body)
         assert "internal error" in body["detail"].lower()
+
+    def test_cors_allows_configured_local_origin_and_blocks_unknown(
+        self, hardened_client: TestClient
+    ) -> None:
+        allowed_res = hardened_client.options(
+            "/api/v1/health",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert allowed_res.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+        blocked_res = hardened_client.options(
+            "/api/v1/health",
+            headers={
+                "Origin": "https://untrusted-site.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert "access-control-allow-origin" not in blocked_res.headers

@@ -21,7 +21,7 @@ class Settings:
     """Runtime settings loaded from environment variables with safe defaults."""
 
     app_name: str = os.getenv("APP_NAME", "Phishing URL Detection System")
-    app_version: str = os.getenv("APP_VERSION", "0.3.0")
+    app_version: str = os.getenv("APP_VERSION", "0.4.0")
     max_url_length: int = int(os.getenv("MAX_URL_LENGTH", "2048"))
     allowed_schemes: tuple[str, ...] = ("http", "https")
     enable_external_lookups: bool = _get_bool("ENABLE_EXTERNAL_LOOKUPS", True)
@@ -44,6 +44,7 @@ class Settings:
         os.getenv("DATABASE_PATH", str(BASE_DIR / "data" / "scans.db"))
     )
     protected_domains_path: Path = BASE_DIR / "app" / "data" / "protected_domains.json"
+    cors_origin_regex: str | None = os.getenv("CORS_ORIGIN_REGEX") or None
     cors_origins: list[str] = field(
         default_factory=lambda: [
             origin.strip()

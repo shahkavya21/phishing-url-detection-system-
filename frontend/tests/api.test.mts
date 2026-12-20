@@ -80,7 +80,7 @@ test("API client calls health, batch, filtered overview, and delete endpoints", 
         JSON.stringify({
           status: "ok",
           service: "Phishing URL Detection System",
-          version: "0.3.0",
+          version: "0.4.0",
           redirect_inspection_enabled: true,
           external_lookups_enabled: true,
           persistence_enabled: true,
@@ -123,7 +123,7 @@ test("API client calls health, batch, filtered overview, and delete endpoints", 
 
   try {
     const health = await fetchHealth();
-    assert.equal(health.version, "0.3.0");
+    assert.equal(health.version, "0.4.0");
 
     const batch = await analyzeBatchUrls(["https://example.com/"], false);
     assert.equal(batch.succeeded_count, 1);

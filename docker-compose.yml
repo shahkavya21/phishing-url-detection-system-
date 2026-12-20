@@ -3,9 +3,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: linkcheck-backend-staging
+    container_name: linkcheck-backend
     environment:
-      APP_VERSION: "0.3.0"
+      APP_VERSION: "0.4.0"
       ENABLE_EXTERNAL_LOOKUPS: "true"
       ENABLE_REDIRECT_INSPECTION: "true"
       CACHE_ENABLED: "true"
@@ -31,7 +31,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: "http://127.0.0.1:8000"
-    container_name: linkcheck-frontend-staging
+    container_name: linkcheck-frontend
     depends_on:
       backend:
         condition: service_healthy
