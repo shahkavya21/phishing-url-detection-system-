@@ -68,8 +68,8 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
-      - name: Run TypeScript type check
-        run: npx tsc --noEmit
+      - name: Generate Next.js route types & run TypeScript check
+        run: npx next typegen && npx tsc --noEmit
 
       - name: Build Next.js production bundle
         env:

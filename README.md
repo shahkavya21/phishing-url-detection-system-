@@ -56,8 +56,8 @@ cd backend && .venv/bin/python scripts/run_evaluation.py
 # 3. Milestone 3 phishing simulation & performance benchmark (writes docs/milestone3-simulation-report.md)
 cd backend && .venv/bin/python scripts/run_simulation.py
 
-# 4. Frontend unit tests, ESLint, TypeScript check, and production build
-cd frontend && npm test && npm run lint && npx tsc --noEmit && npm run build
+# 4. Frontend unit tests, ESLint, Next.js typegen + TypeScript check, and production build
+cd frontend && npm test && npm run lint && npx next typegen && npx tsc --noEmit && npm run build
 
 # 5. Live smoke test against local or deployed services
 cd backend && .venv/bin/python scripts/smoke_check.py --api-url http://127.0.0.1:8000 --frontend-url http://127.0.0.1:3000
